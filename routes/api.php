@@ -3,6 +3,7 @@
 use App\Http\Controllers\Api\V1\DishController;
 use App\Http\Controllers\Api\V1\OrderStatusController;
 use App\Http\Controllers\Api\V1\AreasController;
+use App\Http\Middleware\AddisMiddleware;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
@@ -47,5 +48,7 @@ Route::get('/health', function () {
     ]);
 });
 
-Route::get('/areas', AreasController::class);
+Route::get('/areas', AreasController::class)
+    ->middleware(['addis', 'throttle:30,1']);
+
 Route::get('/text', [AreasController::class, 'text']);

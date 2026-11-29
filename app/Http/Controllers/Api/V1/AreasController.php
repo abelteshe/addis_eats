@@ -93,6 +93,7 @@ class AreasController extends Controller
 
     public function __invoke()
     {
-        return [];
+        return response()
+            ->json('test', 200);
     }
 }
