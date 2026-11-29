@@ -5,12 +5,13 @@ namespace App\Models;
 use App\Enum\OrderStatus;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\SoftDeletes;
 
 class Dish extends Model
 {
     /** @use HasFactory<\Database\Factories\DishFactory> */
     use HasFactory;
-    use SoftDeletes;
+    // use SoftDeletes;
 
     // protected $table = 'dishes';
 
@@ -32,5 +33,10 @@ class Dish extends Model
             'price'      => 'integer',
             'status'     => OrderStatus::class,   // yesterday's enum
         ];
+    }
+
+    public function phone()
+    {
+        return 'dsf';
     }
 }

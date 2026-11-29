@@ -14,11 +14,11 @@ return new class extends Migration
         Schema::create('dishes', function (Blueprint $table) {
             $table->id();
             $table->string('name', 200);
-            $table->string('restaurant', 200)->nullable();
+            $table->string('restaurant')->nullable();
             $table->unsignedInteger('price');    // santim
             $table->boolean('is_fasting')->default(false);
             $table->string('area', 200)->index();
-            $table->softDeletes();
+            // $table->softDeletes();
             $table->timestamps();                // created_at, updated_at
 
         });

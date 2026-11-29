@@ -1,7 +1,11 @@
 <?php
 
-namespace App\Http\Controllers;
+namespace App\Http\Controllers\Api\V1;
 
+use App\Http\Controllers\Controller;
+use App\Http\Requests\StoreDishRequest;
+use App\Http\Resources\DishResource;
+use App\Http\Responses\ApiResponse;
 use App\Models\Dish;
 use Illuminate\Http\Request;
 
@@ -33,27 +37,47 @@ class DishController extends Controller
         $query->when($request->boolean('fasting'), fn($q) =>
         $q->where('is_fasting', true));
 
-        return $query->orderBy('price')->paginate(15);
+        $query->orderBy('price');
+
+        return DishResource::collection(
+            $query->get()
+        );
     }
 
     /**
      * Store a newly created resource in storage.
      */
-    public function store(Request $request)
+    public function store(StoreDishRequest $request)
     {
 
-        // Only these keys are read — never $request->all()
-        $dish = Dish::create($request->only([
-            'name',
-            'restaurant',
-            'price',
-            'is_fasting',
-            'area',
-        ]));
+        // // Only these keys are read — never $request->all()
+        // $dish = Dish::create($request->only([
+        //     'name',
+        //     'restaurant',
+        //     'price',
+        //     'is_fasting',
+        //     'area',
+        // ]));
 
-        return response()
-            ->json($dish, 201)
-            ->header('Location', route('dishes.show', $dish));
+        // $data = $request->validate([
+        //     'name'  => ['required', 'string', 'max:120'],
+        //     'price' => ['required', 'integer', 'min:1'],
+        //     'area' => ['required', 'string', 'max:120'],
+        // ]);
+
+        // Never reached if validation fails —
+        // Laravel throws and returns 422 for you.
+        $dish = Dish::create($request->validated());
+
+        return ApiResponse::created(
+            new DishResource($dish),
+            route('v1.dishes.show', $dish),
+        );
+
+
+        // return response()
+        //     ->json($dish, 201)
+        //     ->header('Location', route('dishes.show', $dish));
     }
 
     /**
@@ -64,10 +88,12 @@ class DishController extends Controller
         // return Dish::find($dish);
         // return Dish::find(1);
         // return Dish::findOrFail(1);
-        return response()->json([
-            'message' => 'Dish show successfully',
-            'data' => $dish,
-        ], 200);
+        return new DishResource($dish);
+
+        // return response()->json([
+        //     'message' => 'Dish show successfully',
+        //     'data' => $dish,
+        // ], 200);
     }
 
     /**

@@ -2,10 +2,12 @@
 
 // declare(strict_types=1);
 
-namespace App\Http\Controllers;
+namespace App\Http\Controllers\Api\V1;
 
 use App\Enum\OrderStatus;
+use App\Http\Controllers\Controller;
 use App\Traits\FormatsEtb;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\Request;
 use Laravel\Mcp\Request as McpRequest;
 
@@ -87,5 +89,10 @@ class AreasController extends Controller
                     ->count(),
             ])
             ->sortByDesc('count');
+    }
+
+    public function __invoke()
+    {
+        return [];
     }
 }

@@ -1,12 +1,13 @@
 <?php
 
-use App\Http\Controllers\AreasController;
-use App\Http\Controllers\DishController;
+use App\Http\Controllers\Api\V1\DishController;
+use App\Http\Controllers\Api\V1\OrderStatusController;
+use App\Http\Controllers\Api\V1\AreasController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
 
-Route::prefix('v1')->group(function () {
+Route::prefix('v1')->name('v1.')->group(function () {
 
     Route::get('/user', function (Request $request) {
         return $request->user();
@@ -28,6 +29,9 @@ Route::prefix('v1')->group(function () {
     Route::get('/menu/{area?}', function (?string $area = 'Bole') {
         return ['area' => $area];
     });
+
+    Route::get('orders/{order}/status', OrderStatusController::class);   // no method name
+
 });
 
 
@@ -43,5 +47,5 @@ Route::get('/health', function () {
     ]);
 });
 
-Route::get('/areas', [AreasController::class, 'index']);
+Route::get('/areas', AreasController::class);
 Route::get('/text', [AreasController::class, 'text']);
