@@ -1,0 +1,18 @@
+paths:
+  /api/v1/dishes:
+    get:
+      summary: List dishes
+      parameters:
+        - name: area
+          in: query
+          schema: { type: string }
+          example: Bole
+        - name: sort
+          in: query
+          schema: { type: string }
+          example: -price
+      responses:
+        "200":
+          description: A paginated list of dishes
+        "422":
+          description: validation_failed
