@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Api\JwtAuthController;
 use App\Http\Controllers\Api\V1\DishController;
 use App\Http\Controllers\Api\V1\OrderStatusController;
 use App\Http\Controllers\Api\V1\AreasController;
@@ -17,15 +18,15 @@ Route::prefix('v1')->name('v1.')->group(function () {
 
     Route::apiResource('dishes', DishController::class);
 
-    // Route::middleware('auth:sanctum')->group(function () {
-    //     Route::get('/dishes', [DishController::class, 'index'])->name('dishes.index');
-    //     Route::post('/dishes', [DishController::class, 'store']);
+    Route::middleware('auth:sanctum')->group(function () {
+        Route::get('/dishes', [DishController::class, 'index'])->name('dishes.index');
+        Route::post('/dishes', [DishController::class, 'store'])->middleware('can:restaurant.update');
 
-    //     // A required parameter, constrained to digits
-    //     Route::get('/dishes/{id}/detail/{num}', [DishController::class, 'show'])
-    //         ->whereNumber('id')
-    //         ->name('dishes.show');
-    // });
+        // A required parameter, constrained to digits
+        Route::get('/dishes/{id}/detail/{num}', [DishController::class, 'show'])
+            ->whereNumber('id')
+            ->name('dishes.show');
+    });
     // An optional parameter needs a default in the signature
     Route::get('/menu/{area?}', function (?string $area = 'Bole') {
         return ['area' => $area];
@@ -33,6 +34,13 @@ Route::prefix('v1')->name('v1.')->group(function () {
 
     Route::get('orders/{order}/status', OrderStatusController::class);   // no method name
 
+
+
+    // Route::post('/register', [JwtAuthController::class, 'register']);
+    // Route::post('/login', [JwtAuthController::class, 'login']);
+    // Route::get('/me', [JwtAuthController::class, 'me']);
+    // Route::post('/logout', [JwtAuthController::class, 'logout']);
+    // Route::post('/refresh', [JwtAuthController::class, 'refresh']);
 });
 
 

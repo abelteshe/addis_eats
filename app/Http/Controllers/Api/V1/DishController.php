@@ -8,6 +8,7 @@ use App\Http\Resources\DishResource;
 use App\Http\Responses\ApiResponse;
 use App\Models\Dish;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
 
@@ -37,61 +38,77 @@ class DishController extends Controller
      */
     public function index(Request $request)
     {
+        $area = $request->query('area');
 
-        Log::info('order.placed', [
-            'order_id'  => 11,
-            'user_id'   => 15255,
-            'area'      => "Kazanchis",
-            'total'     => 100,      // santim
-            'line_count' => 2,
-        ]);
+        // return DB::select(
+        //     "SELECT * FROM dishes WHERE area = '$area'"
+        // );
 
-        Log::warning('payment.retry', [
-            'order_id' => 11,
-            'attempt'  => 2,
-            'gateway'  => 'telebirr',
-        ]);
+        // Bole'; DROP TABLE `restaurants`; Select 1=1'
+        // return Dish::where('area', $area)->get();
 
-
-        // A phone number is personal data
-        Log::info('order', ['phone' => '0911234567']);
-
-        // A token is a credential in plain text
-        Log::debug('auth', $request->headers->all());
-
-        // A whole body carries everything at once
-        Log::info('request', $request->all());
-
-        // A password, ever, at any level
-        Log::debug('login', ['password' => ""]);
-
-
-        // // return Dish::all();
-        // return Dish::where('price', '<=', 25000)
-        //     ->orderBy('price')
-        //     ->get();
-
-        // return $fasting = Dish::where('is_fasting', true)->count();
-        // return $page = Dish::paginate(15);
-
-        // /dishes/?area=Kazanchis&max_price=2000&fasting=true
-        $query = Dish::query();
-
-        // Each filter applies only when the client sent it
-        $query->when($request->filled('area'), fn($q) =>
-        $q->where('area', $request->query('area')));
-
-        $query->when($request->filled('max_price'), fn($q) =>
-        $q->where('price', '<=', (int) $request->query('max_price')));
-
-        $query->when($request->boolean('fasting'), fn($q) =>
-        $q->where('is_fasting', true));
-
-        $query->orderBy('price');
-        echo Hash::make('test');
-        return DishResource::collection(
-            $query->get()
+        return DB::select(
+            'SELECT * FROM dishes WHERE area = ? and fdfsdfsd = ?',
+            [$request->query('area'), $request->query('area')]
         );
+
+
+        // SELECT * FROM dishes WHERE area = 'Bole'; DROP TABLE `restaurants`; ' Select 1'
+
+        //     Log::info('order.placed', [
+        //         'order_id'  => 11,
+        //         'user_id'   => 15255,
+        //         'area'      => "Kazanchis",
+        //         'total'     => 100,      // santim
+        //         'line_count' => 2,
+        //     ]);
+
+        //     Log::warning('payment.retry', [
+        //         'order_id' => 11,
+        //         'attempt'  => 2,
+        //         'gateway'  => 'telebirr',
+        //     ]);
+
+
+        //     // A phone number is personal data
+        //     Log::info('order', ['phone' => '0911234567']);
+
+        //     // A token is a credential in plain text
+        //     Log::debug('auth', $request->headers->all());
+
+        //     // A whole body carries everything at once
+        //     Log::info('request', $request->all());
+
+        //     // A password, ever, at any level
+        //     Log::debug('login', ['password' => ""]);
+
+
+        //     // // return Dish::all();
+        //     // return Dish::where('price', '<=', 25000)
+        //     //     ->orderBy('price')
+        //     //     ->get();
+
+        //     // return $fasting = Dish::where('is_fasting', true)->count();
+        //     // return $page = Dish::paginate(15);
+
+        //     // /dishes/?area=Kazanchis&max_price=2000&fasting=true
+        //     $query = Dish::query();
+
+        //     // Each filter applies only when the client sent it
+        //     $query->when($request->filled('area'), fn($q) =>
+        //     $q->where('area', $request->query('area')));
+
+        //     $query->when($request->filled('max_price'), fn($q) =>
+        //     $q->where('price', '<=', (int) $request->query('max_price')));
+
+        //     $query->when($request->boolean('fasting'), fn($q) =>
+        //     $q->where('is_fasting', true));
+
+        //     $query->orderBy('price');
+        //     echo Hash::make('test');
+        //     return DishResource::collection(
+        //         $query->get()
+        //     );
     }
 
     /**
