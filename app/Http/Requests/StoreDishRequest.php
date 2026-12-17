@@ -1,38 +1,43 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Http\Requests;
 
-use Illuminate\Contracts\Validation\ValidationRule;
+use App\Models\Restaurant;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class StoreDishRequest extends FormRequest
 {
-    /**
-     * Determine if the user is authorized to make this request.
-     */
     public function authorize(): bool
     {
         return true;
     }
 
     /**
-     * Get the validation rules that apply to the request.
-     *
-     * @return array<string, ValidationRule|array<mixed>|string>
+     * @return array<string, mixed>
      */
     public function rules(): array
     {
+        $restaurantId = $this->integer('restaurant_id');
+
         return [
-            'name'  => ['required', 'string', 'max:120', 'unique:dishes,name'],
+            'restaurant_id' => ['required', 'integer', Rule::exists('restaurants', 'id')],
+            'name' => [
+                'required',
+                'string',
+                'max:120',
+                Rule::unique('dishes', 'name')->where(fn ($q) => $q->where('restaurant_id', $restaurantId)),
+            ],
             'price' => ['required', 'integer', 'min:1'],
+            'cost_price' => ['nullable', 'integer', 'min:0'],
+            'is_fasting' => ['sometimes', 'boolean'],
             'area' => ['required', 'string', 'max:120'],
         ];
     }
 
-
     /**
-     * Get the error messages for the defined validation rules.
-     *
      * @return array<string, string>
      */
     public function messages(): array
@@ -44,12 +49,25 @@ class StoreDishRequest extends FormRequest
         ];
     }
 
-    // Runs before the rules — clean the input first
     protected function prepareForValidation(): void
     {
-        $this->merge([
-            // 'phone' => preg_replace('/\s+/', '', (string) $this->phone),
-            'area'  => trim((string) $this->area),
-        ]);
+        $routeRestaurant = $this->route('restaurant');
+        $updates = [];
+
+        if ($routeRestaurant instanceof Restaurant) {
+            $updates['restaurant_id'] = $routeRestaurant->id;
+        }
+
+        if ($this->has('name')) {
+            $updates['name'] = trim((string) $this->input('name'));
+        }
+
+        if ($this->has('area')) {
+            $updates['area'] = trim((string) $this->input('area'));
+        }
+
+        if ($updates !== []) {
+            $this->merge($updates);
+        }
     }
 }

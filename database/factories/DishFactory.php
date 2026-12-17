@@ -1,8 +1,11 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Database\Factories;
 
 use App\Models\Dish;
+use App\Models\Restaurant;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
 /**
@@ -11,14 +14,15 @@ use Illuminate\Database\Eloquent\Factories\Factory;
 class DishFactory extends Factory
 {
     /**
-     * Define the model's default state.
-     *
      * @return array<string, mixed>
      */
     public function definition(): array
     {
+        $price = fake()->numberBetween(12000, 60000);
+
         return [
-            'name'       => fake()->randomElement([
+            'restaurant_id' => Restaurant::factory(),
+            'name' => fake()->randomElement([
                 'Doro Wat',
                 'Shiro',
                 'Kitfo',
@@ -30,18 +34,17 @@ class DishFactory extends Factory
                 'Kategna',
                 'Sishu',
             ]),
-            'price'      => fake()->numberBetween(12000, 60000),
+            'price' => $price,
+            'cost_price' => (int) ($price * 0.6),
             'is_fasting' => fake()->boolean(),
-            'area'       => fake()->randomElement(
-                [
-                    'Bole',
-                    'Bole bulbula',
-                    'CMC',
-                    'Bole Michael',
-                    'Bole Medhanialem',
-                    'Bole Alem Cinema'
-                ]
-            ),
+            'area' => fake()->randomElement([
+                'Bole',
+                'Bole bulbula',
+                'CMC',
+                'Bole Michael',
+                'Bole Medhanialem',
+                'Bole Alem Cinema',
+            ]),
         ];
     }
 }

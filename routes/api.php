@@ -1,51 +1,133 @@
 <?php
 
-use App\Http\Controllers\Api\JwtAuthController;
-use App\Http\Controllers\Api\V1\DishController;
-use App\Http\Controllers\Api\V1\OrderStatusController;
+declare(strict_types=1);
+
 use App\Http\Controllers\Api\V1\AreasController;
-use App\Http\Middleware\AddisMiddleware;
+use App\Http\Controllers\Api\V1\AuditLogController;
+use App\Http\Controllers\Api\V1\AuthController;
+use App\Http\Controllers\Api\V1\DishController;
+use App\Http\Controllers\Api\V1\OrderController;
+use App\Http\Controllers\Api\V1\OrderStatusController;
+use App\Http\Controllers\Api\V1\RestaurantController;
+use App\Http\Controllers\Api\V1\RestaurantDishController;
+use App\Http\Controllers\Api\V1\RestaurantMembershipController;
+use App\Http\Controllers\Api\V1\RestaurantOrderController;
+use App\Http\Controllers\Api\V1\UserController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
+Route::prefix('v1')->name('v1.')->group(function (): void {
+    // Public auth endpoints
+    Route::post('/auth/register', [AuthController::class, 'register'])->name('auth.register');
+    Route::post('/auth/login', [AuthController::class, 'login'])->name('auth.login');
 
-Route::prefix('v1')->name('v1.')->group(function () {
+    // Public catalog read endpoints
+    Route::get('/restaurants', [RestaurantController::class, 'index'])->name('restaurants.index');
+    Route::get('/restaurants/{restaurant}', [RestaurantController::class, 'show'])
+        ->whereNumber('restaurant')
+        ->name('restaurants.show');
+    Route::get('/restaurants/{restaurant}/dishes', [DishController::class, 'index'])
+        ->whereNumber('restaurant')
+        ->name('restaurants.dishes.index');
 
-    Route::get('/user', function (Request $request) {
-        return $request->user();
-    })->middleware('auth:sanctum');
+    Route::get('/dishes', [DishController::class, 'index'])->name('dishes.index');
+    Route::get('/dishes/{dish}', [DishController::class, 'show'])
+        ->whereNumber('dish')
+        ->name('dishes.show');
 
+    Route::middleware('auth:sanctum')->group(function (): void {
+        // Session / token identity & effective RBAC inspection
+        Route::post('/auth/logout', [AuthController::class, 'logout'])->name('auth.logout');
+        Route::get('/me', [AuthController::class, 'me'])->name('auth.me');
+        Route::get('/me/authorization', [AuthController::class, 'authorization'])->name('auth.authorization');
+        Route::get('/user', fn (Request $request) => $request->user())->name('user');
 
-    Route::apiResource('dishes', DishController::class);
+        // User management CRUD + global role assignment
+        Route::apiResource('users', UserController::class)->whereNumber('user');
+        Route::put('/users/{user}/roles', [UserController::class, 'assignRole'])
+            ->whereNumber('user')
+            ->middleware('permission:users.assign_roles')
+            ->name('users.roles.assign');
 
-    Route::middleware('auth:sanctum')->group(function () {
-        Route::get('/dishes', [DishController::class, 'index'])->name('dishes.index');
-        Route::post('/dishes', [DishController::class, 'store'])->middleware('can:restaurant.update');
+        // Restaurant creation (platform admins or restaurant onboarding)
+        Route::post('/restaurants', [RestaurantController::class, 'store'])
+            ->middleware('permission:restaurants.create')
+            ->name('restaurants.store');
 
-        // A required parameter, constrained to digits
-        Route::get('/dishes/{id}/detail/{num}', [DishController::class, 'show'])
-            ->whereNumber('id')
-            ->name('dishes.show');
+        // Top-level Dish mutations (authorized via DishPolicy against dish->restaurant_id)
+        Route::post('/dishes', [DishController::class, 'store'])->name('dishes.store');
+        Route::match(['put', 'patch'], '/dishes/{dish}', [DishController::class, 'update'])
+            ->whereNumber('dish')
+            ->name('dishes.update');
+        Route::delete('/dishes/{dish}', [DishController::class, 'destroy'])
+            ->whereNumber('dish')
+            ->name('dishes.destroy');
+
+        // Top-level Customer / Admin Order CRUD + status transitions
+        Route::apiResource('orders', OrderController::class)->whereNumber('order');
+        Route::patch('/orders/{order}/status', OrderStatusController::class)
+            ->whereNumber('order')
+            ->name('orders.status');
+
+        // Platform audit logs
+        Route::get('/platform/audit-logs', [AuditLogController::class, 'index'])
+            ->middleware('permission:audit_logs.view')
+            ->name('platform.audit-logs.index');
+
+        // Restaurant-scoped CRUD protected by ResolveRestaurantContext ('restaurant') + Spatie permission middleware
+        Route::prefix('restaurants/{restaurant}')
+            ->name('restaurants.')
+            ->whereNumber('restaurant')
+            ->middleware('restaurant')
+            ->scopeBindings()
+            ->group(function (): void {
+                Route::match(['put', 'patch'], '/', [RestaurantController::class, 'update'])
+                    ->middleware('permission:restaurants.update')
+                    ->name('update');
+                Route::delete('/', [RestaurantController::class, 'destroy'])
+                    ->middleware('permission:restaurants.archive')
+                    ->name('destroy');
+
+                Route::get('/members', [RestaurantMembershipController::class, 'index'])
+                    ->middleware('permission:access.memberships.view|access.memberships.manage')
+                    ->name('members.index');
+                Route::post('/members', [RestaurantMembershipController::class, 'store'])
+                    ->middleware('permission:access.memberships.manage')
+                    ->name('members.store');
+                Route::match(['put', 'patch'], '/members/{membership}', [RestaurantMembershipController::class, 'update'])
+                    ->whereNumber('membership')
+                    ->middleware('permission:access.memberships.manage')
+                    ->name('members.update');
+                Route::delete('/members/{membership}', [RestaurantMembershipController::class, 'destroy'])
+                    ->whereNumber('membership')
+                    ->middleware('permission:access.memberships.manage')
+                    ->name('members.destroy');
+
+                Route::post('/dishes', [RestaurantDishController::class, 'store'])
+                    ->middleware('permission:dishes.create')
+                    ->name('dishes.store');
+                Route::match(['put', 'patch'], '/dishes/{dish}', [RestaurantDishController::class, 'update'])
+                    ->whereNumber('dish')
+                    ->middleware('permission:dishes.update')
+                    ->name('dishes.update');
+                Route::delete('/dishes/{dish}', [RestaurantDishController::class, 'destroy'])
+                    ->whereNumber('dish')
+                    ->middleware('permission:dishes.delete')
+                    ->name('dishes.destroy');
+
+                Route::get('/orders', [RestaurantOrderController::class, 'index'])
+                    ->middleware('permission:orders.view')
+                    ->name('orders.index');
+                Route::get('/orders/{order}', [RestaurantOrderController::class, 'show'])
+                    ->whereNumber('order')
+                    ->middleware('permission:orders.view')
+                    ->name('orders.show');
+                Route::patch('/orders/{order}/status', [RestaurantOrderController::class, 'updateStatus'])
+                    ->whereNumber('order')
+                    ->middleware('permission:orders.update_status')
+                    ->name('orders.status');
+            });
     });
-    // An optional parameter needs a default in the signature
-    Route::get('/menu/{area?}', function (?string $area = 'Bole') {
-        return ['area' => $area];
-    });
-
-    Route::get('orders/{order}/status', OrderStatusController::class);   // no method name
-
-
-
-    // Route::post('/register', [JwtAuthController::class, 'register']);
-    // Route::post('/login', [JwtAuthController::class, 'login']);
-    // Route::get('/me', [JwtAuthController::class, 'me']);
-    // Route::post('/logout', [JwtAuthController::class, 'logout']);
-    // Route::post('/refresh', [JwtAuthController::class, 'refresh']);
-});
-
-
-Route::get('/home', function () {
-    return view('page.home');
 });
 
 Route::get('/health', function () {
