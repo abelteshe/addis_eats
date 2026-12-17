@@ -18,7 +18,7 @@ final class UserPolicy
 
     public function view(User $actor, User $target): bool
     {
-        return $actor->id === $target->id || $this->hasGlobalPermission($actor, 'users.view');
+        return $actor->id === $target->id || $this->viewAny($actor);
     }
 
     public function create(User $actor): bool

@@ -36,9 +36,9 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->alias([
-            'addis' => AddisMiddleware::class,
-            'global.team' => EnsureGlobalTeamContext::class,
-            'restaurant' => ResolveRestaurantContext::class,
+            // 'addis' => AddisMiddleware::class,
+            // 'global.team' => EnsureGlobalTeamContext::class,
+            // 'restaurant' => ResolveRestaurantContext::class,
             'role' => RoleMiddleware::class,
             'permission' => PermissionMiddleware::class,
             'role_or_permission' => RoleOrPermissionMiddleware::class,

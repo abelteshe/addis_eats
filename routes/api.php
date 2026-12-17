@@ -40,7 +40,7 @@ Route::prefix('v1')->name('v1.')->group(function (): void {
         Route::post('/auth/logout', [AuthController::class, 'logout'])->name('auth.logout');
         Route::get('/me', [AuthController::class, 'me'])->name('auth.me');
         Route::get('/me/authorization', [AuthController::class, 'authorization'])->name('auth.authorization');
-        Route::get('/user', fn (Request $request) => $request->user())->name('user');
+        Route::get('/user', fn(Request $request) => $request->user())->name('user');
 
         // User management CRUD + global role assignment
         Route::apiResource('users', UserController::class)->whereNumber('user');
@@ -141,4 +141,4 @@ Route::get('/health', function () {
 Route::get('/areas', AreasController::class)
     ->middleware(['addis', 'throttle:30,1']);
 
-Route::get('/text', [AreasController::class, 'text']);
+Route::get('/text', [AreasController::class, 'text'])->middleware('role:super_admin');
