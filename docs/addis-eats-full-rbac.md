@@ -1,14 +1,11 @@
 # Addis Eats --- Enterprise Role-Based Access Control (RBAC)
 
-> **Document type:** Architecture and implementation specification\
+> **Document type:** Live RBAC architecture specification & hands-on exercise guide\
 > **System:** Addis Eats (`addis-eats-api`)\
-> **Backend:** PHP 8.5 (`^8.5`) + Laravel 13 (`^13.17`) + Sanctum (`^4.0`) + Pest (`^5.3`)\
-> **Status:** Aligned with current `addis-eats-api` repository baseline (pending Phase 0–1 code migrations)\
-> **Audience:** Backend engineers, frontend engineers, QA, DevOps,
-> security reviewers\
-> **Scope:** Sanctum authentication consolidation, roles, permissions,
-> restaurant and branch scope, policies, `ApiResponse` error contract,
-> administration, audit, testing, and production operations
+> **Backend:** PHP `^8.5` + Laravel `^13.17` (`13.48.0`) + Sanctum `^4.0` (`4.5.0`) + Spatie Permission `8.6.5` + Pest `^5.3` (`5.4.0`)\
+> **Status:** Core RBAC, middleware, policies, CRUD endpoints, and Pest verification **implemented** — ready for team use and future feature exercises\
+> **Audience:** Backend engineers, learners practicing RBAC exercises, QA, security reviewers\
+> **Scope:** Implemented Sanctum + Spatie Teams RBAC baseline, real `/api/v1` endpoints, policy & middleware patterns, and hands-on future RBAC exercises
 
 ------------------------------------------------------------------------
 
@@ -65,48 +62,42 @@ payment settlement rules, or cancellation deadlines.
 ## 2. Architecture decisions
 
   -----------------------------------------------------------------------
-  Concern                             Decision
+  Concern                             Decision & Actual Implementation
   ----------------------------------- -----------------------------------
-  Framework                           Laravel 13 (`^13.17`) on PHP 8.5
+  Framework                           Laravel `13.48` on PHP `8.5`
 
-  Authentication                      Consolidate on `laravel/sanctum`
-                                      (`auth:sanctum`) and remove orphaned
-                                      JWT configuration
+  Authentication                      `laravel/sanctum` (`auth:sanctum`)
+                                      via `App\Http\Controllers\Api\V1\AuthController`
 
-  RBAC package                        `spatie/laravel-permission` (to be
-                                      installed after Phase 0 checks)
+  RBAC package                        `spatie/laravel-permission` `8.6.5`
+                                      (`teams => true`, `team_foreign_key => 'restaurant_id'`)
 
-  Permission checks                   Laravel Gate / `can()` and Spatie
-                                      permission APIs
+  Permission checks                   Laravel `Gate::authorize()`, `permission:...`
+                                      middleware, and `ChecksScopedPermissions` trait
 
-  Record authorization                Laravel Policies (`DishPolicy`,
-                                      `OrderPolicy`, `RestaurantPolicy`,
-                                      etc.)
+  Record authorization                `UserPolicy`, `RestaurantPolicy`,
+                                      `DishPolicy`, `OrderPolicy`, `AuditLogPolicy`
 
-  Restaurant roles                    Spatie Teams scoped to `restaurant_id`
+  Global vs. restaurant team IDs      Team `0` for global platform/customer
+                                      roles; `restaurant_id > 0` for
+                                      restaurant roles; `null` for role templates
 
-  Branch authorization                Explicit branch memberships and
-                                      Policies (Phase 2+)
+  Middleware integration              `EnsureGlobalTeamContext` + `ResolveRestaurantContext`
+                                      + Spatie middleware ordered in `bootstrap/app.php`
 
-  Middleware & exceptions             Laravel 13 `bootstrap/app.php`
-                                      (`withMiddleware`, `withExceptions`)
+  Tenant data isolation               `ResolveRestaurantContext` child binding
+                                      checks + `.scopeBindings()` + `Order::scopeVisibleTo()`
 
-  Tenant data isolation               Tenant-scoped queries, policies,
-                                      and database constraints
+  Audit                               Append-only `audit_logs` via `App\Support\AuditLogger`
 
-  Audit                               Append-only security and business
-                                      audit records
+  Tests                               Pest v5 (`AuthAndUsersRbacTest`,
+                                      `RestaurantAndMembershipRbacTest`,
+                                      `DishAndOrderCrudRbacTest`)
 
-  Tests                               Pest v5 (`^5.3`) feature, policy,
-                                      architecture, and concurrency tests
+  API contract                        `/api/v1/*` routes + `ApiResponse`
+                                      JSON errors (`401`, `403`, `404`, `409`, `422`, `429`)
 
-  API contract                        `/api/v1/*` routes returning
-                                      `App\Http\Responses\ApiResponse`
-                                      with consistent `401`, `403`, `404`,
-                                      `409`, and `422` JSON behavior
-
-  Frontend authorization              UI hints only; never a security
-                                      boundary
+  Branch / Delivery / Payments        Planned expansion modules (see Section 18 exercises)
   -----------------------------------------------------------------------
 
 ### 2.1 Core rule
@@ -145,16 +136,22 @@ Official documentation:
 -   https://laravel.com/docs/authorization
 -   https://laravel.com/docs/sanctum
 
-### 2.3 Current `addis-eats-api` codebase compatibility findings
+### 2.3 Implemented `addis-eats-api` RBAC baseline (Real Repo Map)
 
-Reviewing this specification against the current repository surfaced the following concrete mismatches that must be addressed before or during Phase 1:
+All core foundation items are implemented in the repository today:
 
-1. **Orphaned JWT vs. Sanctum split:** `composer.json` installs `laravel/sanctum` (`^4.0`) and does **not** install `php-open-source-saver/jwt-auth`, yet `config/auth.php` configures `'api' => ['driver' => 'jwt']`, `app/Models/User.php` implements `JWTSubject`, `app/Http/Controllers/Api/JwtAuthController.php` uses `auth('api')` / `JWTException`, and `routes/api.php` mixes `auth:sanctum`, `auth:api`, and unprotected `Route::apiResource('dishes', DishController::class)`. Standardize API authentication on **`auth:sanctum`** and align `config/auth.php` + `config/sanctum.php` (`'guard' => ['web']`).
-2. **Legacy `users.role`, mass-assignment exposure, and wrong Enum import:** `0001_01_01_000000_create_users_table.php` defines `users.role` (`default('Customer')`), and `app/Models/User.php` exposes `'role'` inside `#[Fillable(['name', 'email', 'password', 'role'])]`. Meanwhile, `app/Providers/AppServiceProvider.php` imports `Laravel\Mcp\Enums\Role` (`$user->role === Role::Manager`) for `Gate::define('manage-menu', ...)` and references `App\Models\Order` in `Gate::define('cancel-order', ...)`. Remove `'role'` from `#[Fillable]` immediately, remove the `Laravel\Mcp\Enums\Role` import, and migrate existing `users.role` values into Spatie roles before removing the legacy column.
-3. **Middleware & exception handler conflicts in `bootstrap/app.php`:** `bootstrap/app.php` registers **two** chained `->withExceptions(...)` closures, and the second catches `Throwable $e` directly into a `500 server_error` JSON response via `ApiResponse::error(...)`. Unless `AuthenticationException` (`401`), `AuthorizationException` / `AccessDeniedHttpException` (`403`), and `HttpExceptionInterface` are rendered explicitly **before** the fallback `Throwable` handler, RBAC denials return `500` instead of `401`/`403`.
-4. **Domain model alignment (`Dish` vs. `MenuItem` & unbuilt tables):** Currently only `User`, `Restaurant` (`id`, `name`, `phone`), `Dish` (`name`, `restaurant` string, `price`, `is_fasting`, `area` — no `restaurant_id` FK yet), and `App\Enum\OrderStatus` (`Placed`, `Preparing`, `OnTheWay`, `Delivered`) exist. `Order` (`database/factories/OrderFactory.php` exists without `App\Models\Order` or migration), `Branch`, `RestaurantMembership`, `BranchMembership`, `Payment`, and `Delivery` must be created in migrations/models before referencing them in policies or team scopes.
-5. **Versioned routes and `ApiResponse` envelope:** Existing API routes live under `Route::prefix('v1')->name('v1.')` in `routes/api.php`, and controllers return `App\Http\Responses\ApiResponse` (`data`/`meta` or `error: {code, msg, meta}`). All RBAC endpoints and responses in this specification use `/api/v1/*` and `ApiResponse`.
-6. **Missing RBAC dependency:** `spatie/laravel-permission` is not yet installed in `composer.json` and must be resolved against PHP `^8.5` and Laravel `^13.17`.
+| Layer | Implemented Files |
+| --- | --- |
+| **Package & Config** | `spatie/laravel-permission` `8.6.5`, `config/permission.php` (`teams => true`, `team_foreign_key => 'restaurant_id'`), `config/sanctum.php` (`guard => ['web']`) |
+| **Middleware & Exceptions** | `bootstrap/app.php` (priority-ordered `EnsureGlobalTeamContext`, `ResolveRestaurantContext` [`restaurant`], `permission`, `role`, `role_or_permission`; JSON rendering for `401`/`403`/`404`/`409`/`422`/`429`), `app/Http/Middleware/EnsureGlobalTeamContext.php`, `app/Http/Middleware/ResolveRestaurantContext.php` |
+| **Context & Exceptions** | `app/Contracts/RestaurantContext.php`, `app/Services/ScopedRestaurantContext.php` (scoped binding in `AppServiceProvider`), `app/Exceptions/DomainConflictException.php` |
+| **Models & Migrations** | `app/Models/User.php` (`HasRoles`, `$guard_name = 'web'`, `'role'` removed from `#[Fillable]`, `isSuperAdmin()`, `isPlatformAdmin()`, `hasGlobalRole()`), `app/Models/Restaurant.php`, `app/Models/RestaurantMembership.php`, `app/Models/Dish.php`, `app/Models/Order.php` (`scopeVisibleTo`), `app/Models/OrderItem.php`, `app/Models/AuditLog.php` |
+| **Policies** | `app/Policies/Concerns/ChecksScopedPermissions.php`, `UserPolicy`, `RestaurantPolicy`, `DishPolicy`, `OrderPolicy`, `AuditLogPolicy` (`Gate::before` restricted to global team-0 `super_admin` in `AppServiceProvider.php`) |
+| **Seeders** | `database/seeders/RbacSeeder.php` (28 permissions + 8 system roles), `database/seeders/DatabaseSeeder.php` |
+| **V1 API Controllers** | `AuthController`, `UserController`, `RestaurantController`, `RestaurantMembershipController`, `DishController`, `RestaurantDishController`, `OrderController`, `OrderStatusController`, `RestaurantOrderController`, `AuditLogController` |
+| **Feature Tests** | `tests/Feature/AuthAndUsersRbacTest.php`, `tests/Feature/RestaurantAndMembershipRbacTest.php`, `tests/Feature/DishAndOrderCrudRbacTest.php` |
+
+> **Important Spatie Teams rule verified in this repo:** `2026_12_16_171803_create_permission_tables.php` creates `model_has_roles.restaurant_id` as an **`unsignedBigInteger` primary key column (NOT NULL)**. Always set `setPermissionsTeamId(0)` for global platform/customer roles, `setPermissionsTeamId($restaurant->id)` for restaurant-scoped roles, and `setPermissionsTeamId(null)` only when seeding shared role templates in `roles` (`RbacSeeder`).
 
 ------------------------------------------------------------------------
 
@@ -653,24 +650,18 @@ Legend:
 
 ## 7. Data model
 
-### 7.1 Identity & legacy column migration
+### 7.1 Implemented data model (`addis-eats-api`)
 
-Use the central `users` table (`0001_01_01_000000_create_users_table.php`). Because the current `users` migration already defines a legacy string column `role` (`default('Customer')`):
+All baseline RBAC tables exist in `database/migrations/`:
 
--   Immediately remove `'role'` from `#[Fillable(...)]` on `App\Models\User` so users cannot self-assign privileged roles during registration or profile updates.
--   During Phase 1–2 seeding/migration, map existing non-null `users.role` values (for example `'Customer'` -> `customer`) into Spatie `model_has_roles`.
--   Do not add new authorization checks against the legacy `users.role` column; drop it cleanly in a follow-up migration once all Gates, Policies, and tests run on Spatie permissions.
+-   **`users`** (`0001_01_01_000000_create_users_table.php`): `'role'` has been removed from `App\Models\User` `#[Fillable]`; `User::hasGlobalRole()` / `User::restaurantMemberships()` read Spatie tables instead of the legacy column. (Future exercise: drop the unused `users.role` column in a cleanup migration.)
+-   **`restaurants`** (`2026_11_10_121356` + `2026_12_16_175327`): `id`, `name`, `phone`, `area`, `is_active`.
+-   **`dishes`** (`2026_11_12_124808` + `2026_12_16_175328`): `id`, `restaurant_id` (FK), `name`, `restaurant`, `price`, `cost_price`, `is_fasting`, `area`.
+-   **`restaurant_memberships`** (`2026_12_16_175329`): `id`, `restaurant_id` (FK), `user_id` (FK), `status`, `invited_by`, `joined_at`, `revoked_at`, unique `['restaurant_id', 'user_id']`.
+-   **`orders` & `order_items`** (`2026_12_11_171002` + `2026_12_16_175330`): `orders` (`user_id`, `restaurant_id`, `status`, `delivery_area`, `total_amount`, `notes`) + `order_items` (`order_id`, `dish_id`, `quantity`, `unit_price`, `line_total`).
+-   **`audit_logs`** (`2026_12_16_175331`): `actor_id`, `action`, `subject_type`, `subject_id`, `restaurant_id`, `outcome`, `request_id`, `changes`, `created_at`.
 
-### 7.1a Existing core tables prerequisites (`restaurants`, `dishes`, `orders`)
-
-Before enforcing restaurant-scoped RBAC:
-
--   Expand `restaurants` (currently only `id`, `name`, `phone`) with `status`, `is_active`, and audit/ownership timestamps as needed.
--   Migrate `dishes` to reference `restaurant_id` (`foreignId()->constrained()->nullOnDelete()` or `cascadeOnDelete()`) instead of relying solely on the legacy nullable `restaurant` string column.
--   Create `orders` (using `App\Enum\OrderStatus`) and `order_items` tables plus `App\Models\Order` (currently only `database/factories/OrderFactory.php` exists).
--   Add `branches` only when multi-branch rollout begins.
-
-### 7.2 Restaurant membership
+### 7.2 Restaurant membership (`App\Models\RestaurantMembership`)
 
 A membership represents a user's relationship with a restaurant. It is
 not itself a role.
@@ -764,68 +755,31 @@ or unnecessary personal data.
 
 ------------------------------------------------------------------------
 
-## 8. Spatie Teams configuration
+## 8. Spatie Teams configuration (Implemented in `addis-eats-api`)
 
-### 8.1 Installation
+### 8.1 Installed setup & migration behavior
 
-Inspect the project first:
-
-``` bash
-php artisan --version
-php -v
-composer show laravel/framework
-composer show laravel/sanctum
-```
-
-Current project baseline: PHP `8.5.x`, Laravel `13.x`, and Sanctum `4.x` (`spatie/laravel-permission` is not yet installed). Install a release of `spatie/laravel-permission` whose constraints explicitly support PHP `8.5` and Laravel `13`:
-
-``` bash
-composer require spatie/laravel-permission --no-interaction
-```
-
-Publish configuration and migrations using the current package
-documentation:
-
-``` bash
-php artisan vendor:publish \
-  --provider="Spatie\Permission\PermissionServiceProvider"
-```
-
-Enable Teams in `config/permission.php`:
+`spatie/laravel-permission` `8.6.5` is installed and migrated (`2026_12_16_171803_create_permission_tables.php`) with `config/permission.php` configured as:
 
 ``` php
 'teams' => true,
 
-'team_foreign_key' => 'restaurant_id',
+'column_names' => [
+    'team_foreign_key' => 'restaurant_id',
+],
 ```
 
-If the package has already been installed and its migration already
-executed, follow the official Teams upgrade procedure. Do not run an
-upgrade command blindly on production. Back up the database, inspect the
-generated migration, test it in staging, and verify existing role
-assignments.
+To verify or seed locally/staging:
 
-### 8.2 User model
+``` bash
+php artisan db:seed --class=RbacSeeder
+```
 
-Keep the project's PHP 8.5 attribute conventions (`#[Fillable]`, `#[Hidden]`), Sanctum `HasApiTokens`, `HasFactory`, and `Notifiable` traits, remove the legacy `'role'` fillable attribute and orphaned `JWTSubject` interface (once API auth is consolidated on Sanctum), and add `HasRoles`:
+### 8.2 User model (`app/Models/User.php`)
+
+`App\Models\User` keeps PHP 8.5 `#[Fillable]` / `#[Hidden]` attributes, Sanctum `HasApiTokens`, Spatie `HasRoles`, `$guard_name = 'web'`, `restaurantMemberships()`, `orders()`, `isSuperAdmin()`, `isPlatformAdmin()`, `isStaff()`, and `hasGlobalRole()`:
 
 ``` php
-<?php
-
-declare(strict_types=1);
-
-namespace App\Models;
-
-use Database\Factories\UserFactory;
-use Illuminate\Database\Eloquent\Attributes\Fillable;
-use Illuminate\Database\Eloquent\Attributes\Hidden;
-use Illuminate\Database\Eloquent\Factories\HasFactory;
-use Illuminate\Database\Eloquent\Relations\HasMany;
-use Illuminate\Foundation\Auth\User as Authenticatable;
-use Illuminate\Notifications\Notifiable;
-use Laravel\Sanctum\HasApiTokens;
-use Spatie\Permission\Traits\HasRoles;
-
 #[Fillable(['name', 'email', 'password'])]
 #[Hidden(['password', 'remember_token'])]
 class User extends Authenticatable
@@ -833,74 +787,65 @@ class User extends Authenticatable
     /** @use HasFactory<UserFactory> */
     use HasApiTokens, HasFactory, HasRoles, Notifiable;
 
-    // Matches config/sanctum.php ('guard' => ['web']).
     protected string $guard_name = 'web';
 
-    /**
-     * @return array<string, string>
-     */
-    protected function casts(): array
+    public function hasGlobalRole(string|array $roles): bool
     {
-        return [
-            'email_verified_at' => 'datetime',
-            'password' => 'hashed',
-        ];
-    }
+        $previousTeamId = getPermissionsTeamId();
 
-    public function restaurantMemberships(): HasMany
-    {
-        return $this->hasMany(RestaurantMembership::class);
+        try {
+            setPermissionsTeamId(0);
+            $this->unsetRelation('roles')->unsetRelation('permissions');
+
+            return $this->hasAnyRole($roles);
+        } finally {
+            setPermissionsTeamId($previousTeamId);
+            $this->unsetRelation('roles')->unsetRelation('permissions');
+        }
     }
 }
 ```
 
-`config/sanctum.php` already configures `'guard' => ['web']`. Sanctum authenticates API bearer tokens seamlessly against the `'web'` guard name without requiring a separate `'sanctum'` permission guard. Also align `config/auth.php` (`guards.api`) so it does not point at an uninstalled `'jwt'` driver.
+### 8.3 Team context (`RestaurantContext` + `ScopedRestaurantContext`)
 
-### 8.3 Team context
+`AppServiceProvider::register()` binds `$this->app->scoped(RestaurantContext::class, ScopedRestaurantContext::class)`.
 
-The active restaurant context must be established from a trusted,
-validated route/resource context and an active membership. Never trust a
-client-supplied team ID by itself.
+-   Global platform/customer requests run with `setPermissionsTeamId(0)` via `EnsureGlobalTeamContext` (appended to `api` middleware).
+-   Restaurant-scoped requests run through `ResolveRestaurantContext` (`'restaurant'` alias), which sets `RestaurantContext::set($restaurant->id)` and switches Spatie team context to `$restaurant->id` for restaurant members (while keeping team `0` for `platform_admin` / `super_admin` without explicit membership). Both are always restored in `finally`.
 
-Register a request-scoped binding in `App\Providers\AppServiceProvider`:
-
-``` php
-interface RestaurantContext
-{
-    public function id(): ?int;
-
-    public function set(?int $restaurantId): void;
-
-    public function clear(): void;
-}
-```
-
-Use Laravel's `$this->app->scoped(RestaurantContext::class, ...)` container binding rather than mutable static state so concurrent requests or Octane/queue workers never leak context. Spatie exposes `getPermissionsTeamId()` and `setPermissionsTeamId()`; always restore the previous value and call `$user->unsetRelation('roles')->unsetRelation('permissions')` when switching context. Review the exact API for the installed package version.
-
-### 8.4 Middleware order (Laravel 13 `bootstrap/app.php`)
-
-In Laravel 13, middleware aliases and execution priority live in `bootstrap/app.php` inside `->withMiddleware(function (Middleware $middleware): void { ... })` (there is no `app/Http/Kernel.php`):
+### 8.4 Middleware order (Implemented in `bootstrap/app.php`)
 
 ``` php
 $middleware->alias([
-    'addis'              => \App\Http\Middleware\AddisMiddleware::class,
-    'restaurant.context' => \App\Http\Middleware\ResolveRestaurantContext::class,
-    'role'               => \Spatie\Permission\Middleware\RoleMiddleware::class,
-    'permission'         => \Spatie\Permission\Middleware\PermissionMiddleware::class,
-    'role_or_permission' => \Spatie\Permission\Middleware\RoleOrPermissionMiddleware::class,
+    'addis' => AddisMiddleware::class,
+    'global.team' => EnsureGlobalTeamContext::class,
+    'restaurant' => ResolveRestaurantContext::class,
+    'role' => RoleMiddleware::class,
+    'permission' => PermissionMiddleware::class,
+    'role_or_permission' => RoleOrPermissionMiddleware::class,
 ]);
+
+$middleware->api(append: [
+    EnsureGlobalTeamContext::class,
+    AddisMiddleware::class,
+]);
+
+$middleware->prependToPriorityList(
+    \Illuminate\Auth\Middleware\Authorize::class,
+    ResolveRestaurantContext::class,
+);
+$middleware->appendToPriorityList(ResolveRestaurantContext::class, PermissionMiddleware::class);
+$middleware->appendToPriorityList(ResolveRestaurantContext::class, RoleMiddleware::class);
+$middleware->appendToPriorityList(ResolveRestaurantContext::class, RoleOrPermissionMiddleware::class);
 ```
 
-The safe execution order for restaurant-scoped API routes is:
-
-1.  Authenticate the user (`auth:sanctum`).
-2.  Resolve and validate the route-bound `{restaurant}` model (`SubstituteBindings`).
-3.  Verify active membership and set the Spatie team context (`restaurant.context`).
-4.  Run `permission:...` middleware and Laravel Policies (`can:...` / `Gate::authorize()`).
-5.  Execute the controller.
-6.  Clear/restore context in a `finally` block.
-
-Ensure `ResolveRestaurantContext` runs **after** `SubstituteBindings` (so `$request->route('restaurant')` is resolved) and **before** `Authorize` / `permission` middleware (using `$middleware->prependToPriorityList(...)` / `$middleware->priority(...)` in `bootstrap/app.php`).
+This guarantees exact runtime order:
+1. `auth:sanctum` authenticates the bearer token (`401`).
+2. `SubstituteBindings` binds `{restaurant}` (and scoped `{dish}`, `{order}`, `{membership}`).
+3. `ResolveRestaurantContext` (`restaurant`) checks restaurant active status, membership, and cross-tenant child IDs (`403`/`404`), then switches Spatie team context.
+4. `permission:...` / `role:...` / Policies evaluate against the active team.
+5. Nested controller executes (`RestaurantDishController`, `RestaurantOrderController`, `RestaurantMembershipController`, `RestaurantController`).
+6. `finally` restores previous team context and clears cached `roles`/`permissions` relations.
 
 ### 8.5 Long-running workers
 
@@ -921,59 +866,16 @@ processes:
 
 ## 9. Restaurant and branch access
 
-### 9.1 Restaurant membership middleware
+### 9.1 Restaurant membership middleware (`App\Http\Middleware\ResolveRestaurantContext`)
 
-The middleware must:
+`ResolveRestaurantContext` is implemented and registered under the `'restaurant'` alias in `bootstrap/app.php`. It:
 
--   Require an authenticated user.
--   Resolve the restaurant from a trusted route-bound model.
--   Confirm the restaurant is active and available.
--   Find an active membership for the authenticated user.
--   Deny suspended, revoked, expired, or pending memberships.
--   Set the Spatie team context.
--   Clear/restore context after the request.
-
-Conceptual pseudocode:
-
-``` php
-public function handle($request, Closure $next)
-{
-    $user = $request->user();
-    abort_unless($user, 401);
-
-    $restaurant = $request->route('restaurant');
-    abort_unless($restaurant instanceof Restaurant, 404);
-
-    $membership = $user->restaurantMemberships()
-        ->where('restaurant_id', $restaurant->id)
-        ->where('status', 'active')
-        ->whereNull('revoked_at')
-        ->first();
-
-    abort_unless($membership, 403);
-
-    $previousTeamId = getPermissionsTeamId();
-
-    try {
-        setPermissionsTeamId($restaurant->id);
-
-        $user->unsetRelation('roles')
-            ->unsetRelation('permissions');
-
-        return $next($request);
-    } finally {
-        setPermissionsTeamId($previousTeamId);
-
-        $user->unsetRelation('roles')
-            ->unsetRelation('permissions');
-    }
-}
-```
-
-This is illustrative, not a drop-in universal implementation. Adapt it
-to the installed Spatie version, route binding, dependency injection,
-and long-running runtime. Prefer a dedicated context service and scoped
-lifecycle management.
+-   Requires an authenticated user (`401`).
+-   Resolves the `{restaurant}` route model (`404` if missing).
+-   Confirms the restaurant `is_active` (unless actor is global `platform_admin`/`super_admin`, `403`).
+-   Finds an active `RestaurantMembership` (`status = 'active'`, `revoked_at IS NULL`, `403` otherwise — unless actor is global platform admin).
+-   Validates that any bound child route parameter (`dish`, `order`, `membership`) belongs to `$restaurant->id` (`404` concealment otherwise).
+-   Updates `RestaurantContext` + Spatie team ID (team `$restaurant->id` for members, team `0` for platform admins without membership) and restores both plus clears cached `roles`/`permissions` relations in `finally`.
 
 ### 9.2 Branch authorization
 
@@ -1012,70 +914,30 @@ queries.
 
 ## 10. Policies and Gates
 
-Remove the temporary `Gate::define('manage-menu', ...)` (which currently uses `Laravel\Mcp\Enums\Role::Manager`) and `Gate::define('cancel-order', ...)` definitions from `app/Providers/AppServiceProvider.php`, and replace them with dedicated Model Policies once each backing model and migration exist:
+Temporary `Gate::define('manage-menu', ...)` / `cancel-order` closures were replaced by dedicated Model Policies in `app/Policies/` sharing `App\Policies\Concerns\ChecksScopedPermissions`:
 
-``` bash
-# Immediate / Phase 1–2 models (after Order model/migration is added):
-php artisan make:policy RestaurantPolicy --model=Restaurant --no-interaction
-php artisan make:policy DishPolicy --model=Dish --no-interaction
-php artisan make:policy OrderPolicy --model=Order --no-interaction
+-   **Implemented:** `UserPolicy`, `RestaurantPolicy`, `DishPolicy`, `OrderPolicy`, `AuditLogPolicy` (registered in `AppServiceProvider::boot()`).
+-   **Future expansion exercises (Section 18):** `BranchPolicy`, `PaymentPolicy`, `DeliveryPolicy`.
 
-# Phase 2+ expansion models (create migrations/models first):
-php artisan make:policy BranchPolicy --model=Branch --no-interaction
-php artisan make:policy PaymentPolicy --model=Payment --no-interaction
-php artisan make:policy DeliveryPolicy --model=Delivery --no-interaction
-```
+### 10.1 Actual `OrderPolicy` & `OrderStatus` boundary
 
-### 10.1 Example OrderPolicy (aligned with `App\Enum\OrderStatus`)
+`app/Policies/OrderPolicy.php` verifies both customer ownership and restaurant-scoped Spatie permissions via `ChecksScopedPermissions::hasRestaurantPermission(...)`, while `TransitionOrderStatusAction` enforces valid `App\Enum\OrderStatus::canTransitionTo(...)` transitions (`Placed -> Preparing -> OnTheWay -> Delivered`, throwing `DomainConflictException` `409` on invalid jumps):
 
 ``` php
-<?php
-
-declare(strict_types=1);
-
-namespace App\Policies;
-
-use App\Contracts\RestaurantContext;
-use App\Enum\OrderStatus;
-use App\Models\Order;
-use App\Models\User;
-
-final class OrderPolicy
+public function view(User $user, Order $order): bool
 {
-    public function view(User $user, Order $order): bool
-    {
-        if ($order->user_id === $user->id) {
-            return true;
-        }
-
-        return $user->can('orders.view')
-            && $this->belongsToActiveRestaurant($order);
+    if ($order->user_id === $user->id) {
+        return true;
     }
 
-    public function updateStatus(User $user, Order $order, OrderStatus $nextStatus): bool
-    {
-        return $user->can('orders.update_status')
-            && $this->belongsToActiveRestaurant($order)
-            && $order->status->canTransitionTo($nextStatus);
-    }
+    return $this->hasRestaurantPermission($user, (int) $order->restaurant_id, 'orders.view');
+}
 
-    public function cancel(User $user, Order $order): bool
-    {
-        return $order->status === OrderStatus::Placed
-            && (
-                $order->user_id === $user->id
-                || ($user->can('orders.cancel') && $this->belongsToActiveRestaurant($order))
-            );
-    }
-
-    private function belongsToActiveRestaurant(Order $order): bool
-    {
-        return $order->restaurant_id === app(RestaurantContext::class)->id();
-    }
+public function updateStatus(User $user, Order $order): bool
+{
+    return $this->hasRestaurantPermission($user, (int) $order->restaurant_id, 'orders.update_status');
 }
 ```
-
-Implement `canTransitionTo(self $next): bool` directly on `App\Enum\OrderStatus` (`Placed -> Preparing -> OnTheWay -> Delivered`) so status transition rules stay explicit and testable.
 
 ### 10.2 Policy responsibilities
 
@@ -1165,52 +1027,61 @@ normal role assignment. It should require:
 
 ------------------------------------------------------------------------
 
-## 12. API design
+## 12. API design (Implemented `/api/v1` Surface & Planned Extensions)
 
-All routes below live inside `routes/api.php` under the project's existing `Route::prefix('v1')->name('v1.')` group (`auth:sanctum`) and return JSON formatted by `App\Http\Responses\ApiResponse`.
+All active endpoints are registered in `routes/api.php` under `Route::prefix('v1')->name('v1.')` (`40` routes) and return JSON formatted by `App\Http\Responses\ApiResponse` or Laravel API Resources.
 
-### 12.1 Platform authorization endpoints
+### 12.1 Implemented endpoints today
 
 ``` text
-GET    /api/v1/platform/roles
-POST   /api/v1/platform/roles
-GET    /api/v1/platform/roles/{role}
-PUT    /api/v1/platform/roles/{role}
-DELETE /api/v1/platform/roles/{role}
+# Public auth & catalog
+POST   /api/v1/auth/register
+POST   /api/v1/auth/login
+GET    /api/v1/restaurants
+GET    /api/v1/restaurants/{restaurant}
+GET    /api/v1/restaurants/{restaurant}/dishes
+GET    /api/v1/dishes
+GET    /api/v1/dishes/{dish}
 
-GET    /api/v1/platform/permissions
-GET    /api/v1/platform/users/{user}/effective-permissions
-GET    /api/v1/platform/audit-logs
+# Authenticated (auth:sanctum) — global team 0
+POST   /api/v1/auth/logout
+GET    /api/v1/me
+GET    /api/v1/me/authorization                      (optional ?restaurant_id={id})
+GET    /api/v1/users                                 (UserPolicy / users.view)
+POST   /api/v1/users                                 (UserPolicy / users.create)
+GET    /api/v1/users/{user}
+PATCH  /api/v1/users/{user}
+DELETE /api/v1/users/{user}
+PUT    /api/v1/users/{user}/roles                    (permission:users.assign_roles)
+POST   /api/v1/restaurants                           (permission:restaurants.create)
+POST|PATCH|DELETE /api/v1/dishes[/{dish}]            (DishPolicy scoped to dish restaurant_id)
+GET|POST /api/v1/orders                              (Order::scopeVisibleTo / OrderPolicy)
+GET|PATCH|DELETE /api/v1/orders/{order}
+PATCH  /api/v1/orders/{order}/status                 (OrderStatus state machine)
+GET    /api/v1/platform/audit-logs                   (permission:audit_logs.view)
+
+# Authenticated + ResolveRestaurantContext ('restaurant') + .scopeBindings()
+PUT|PATCH|DELETE /api/v1/restaurants/{restaurant}    (permission:restaurants.update / archive)
+GET|POST         /api/v1/restaurants/{restaurant}/members
+PUT|PATCH|DELETE /api/v1/restaurants/{restaurant}/members/{membership}
+POST|PATCH|DELETE /api/v1/restaurants/{restaurant}/dishes[/{dish}]
+GET              /api/v1/restaurants/{restaurant}/orders[/{order}]
+PATCH            /api/v1/restaurants/{restaurant}/orders/{order}/status
 ```
 
-### 12.2 Restaurant authorization endpoints
+### 12.2 Planned RBAC management extensions (Future Exercises)
 
 ``` text
-GET    /api/v1/restaurants/{restaurant}/members
-POST   /api/v1/restaurants/{restaurant}/members/invitations
-PATCH  /api/v1/restaurants/{restaurant}/members/{membership}
-
-GET    /api/v1/restaurants/{restaurant}/roles
-POST   /api/v1/restaurants/{restaurant}/roles
-PUT    /api/v1/restaurants/{restaurant}/roles/{role}
-DELETE /api/v1/restaurants/{restaurant}/roles/{role}
-
-PUT    /api/v1/restaurants/{restaurant}/members/{membership}/roles
-DELETE /api/v1/restaurants/{restaurant}/members/{membership}/roles/{role}
-
-GET    /api/v1/restaurants/{restaurant}/branches/{branch}/members
-PUT    /api/v1/restaurants/{restaurant}/branches/{branch}/members/{membership}
+GET|POST|PUT|DELETE /api/v1/platform/roles[/{role}]
+GET                 /api/v1/platform/permissions
+GET                 /api/v1/platform/users/{user}/effective-permissions
+GET|POST|PUT|DELETE /api/v1/restaurants/{restaurant}/roles[/{role}]
+GET|PUT             /api/v1/restaurants/{restaurant}/branches/{branch}/members
 ```
 
 ### 12.3 Effective permissions endpoint
 
-A frontend may need to know the current user's capabilities:
-
-``` text
-GET /api/v1/me/authorization
-```
-
-Example response wrapped via `ApiResponse::ok(...)`:
+`GET /api/v1/me/authorization` (with optional `?restaurant_id=101`) is implemented in `AuthController::authorization()`:
 
 ``` json
 {
@@ -1218,49 +1089,31 @@ Example response wrapped via `ApiResponse::ok(...)`:
     "user_id": 123,
     "scope": {
       "type": "restaurant",
-      "restaurant_id": 101,
-      "branch_ids": [1001, 1002]
+      "restaurant_id": 101
     },
     "roles": ["restaurant_manager"],
     "permissions": [
-      "dashboard.view",
-      "orders.view",
-      "orders.update_status",
+      "restaurants.view",
+      "restaurants.update",
       "dishes.view",
-      "dishes.update"
+      "dishes.create",
+      "orders.view",
+      "orders.update_status"
     ]
   }
 }
 ```
 
-Return only the current authenticated user's effective permissions and
-scope. Do not expose other users' permission details without an explicit
-administrative authorization.
-
-### 12.4 HTTP status behavior & `bootstrap/app.php` exception alignment
+### 12.4 HTTP status behavior (Implemented in `bootstrap/app.php`)
 
   Status   `ApiResponse::error` code    Meaning
   -------- ---------------------------- -----------------------------------------------
-  401      `unauthenticated`            Not authenticated
-  403      `forbidden`                  Authenticated but not authorized
-  404      `not_found`                  Resource does not exist or is concealed
-  409      `conflict`                   Incompatible membership, role, or order state
-  422      `validation_failed`          Validation failure (`errors` in `meta`)
-
-Merge the two `->withExceptions(...)` blocks currently in `bootstrap/app.php` into one closure, and render `AuthenticationException` (`401`) and `AuthorizationException` / `AccessDeniedHttpException` (`403`) **before** the fallback `Throwable` `500` handler so RBAC denials are never converted into `500 server_error`:
-
-``` php
-$exceptions->render(function (\Illuminate\Auth\AuthenticationException $e, Request $request) {
-    return ApiResponse::error('unauthenticated', 'Authentication is required.', 401);
-});
-
-$exceptions->render(function (\Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException $e, Request $request) {
-    return ApiResponse::error('forbidden', $e->getMessage() ?: 'This action is unauthorized.', 403);
-});
-```
-
-Choose and document a consistent policy for hiding cross-tenant resource
-existence. Do not leak whether another restaurant's record exists.
+  401      `unauthenticated`            Missing/invalid Bearer token (`AuthenticationException`)
+  403      `forbidden`                  Missing permission, role, or active membership (`403`)
+  404      `not_found`                  Missing record or cross-tenant route binding mismatch
+  409      custom `$e->errorCode`       `DomainConflictException` (e.g. `invalid_status_transition`, `forbidden_role_escalation`)
+  422      `validation_failed`          FormRequest validation failure (`meta` contains field errors)
+  429      `rate_limited`               Throttled endpoint limit exceeded
 
 ------------------------------------------------------------------------
 
@@ -1473,20 +1326,24 @@ services, and database behavior.
 
 ### 17.1 Test suites
 
+**Implemented baseline suites (`php artisan test --compact`):**
+``` text
+tests/Feature/
+├── AuthAndUsersRbacTest.php
+├── RestaurantAndMembershipRbacTest.php
+└── DishAndOrderCrudRbacTest.php
+```
+
+**Planned expansion suites (for Section 18 future RBAC exercises):**
 ``` text
 tests/Feature/Authorization/
-├── AuthenticationAuthorizationTest.php
-├── PlatformRoleTest.php
-├── RestaurantRoleTest.php
+├── CustomRoleDelegationTest.php
+├── RestaurantOwnershipTransferTest.php
 ├── BranchAccessTest.php
-├── PermissionEnforcementTest.php
-├── RoleAssignmentTest.php
-├── PrivilegeEscalationTest.php
-├── TenantIsolationTest.php
-├── MembershipLifecycleTest.php
-├── SuperAdminTest.php
-├── AuditLoggingTest.php
-└── PermissionContextIsolationTest.php
+├── RiderDeliveryIsolationTest.php
+└── PaymentRefundAuditTest.php
+tests/Architecture/
+└── RbacArchitectureTest.php
 ```
 
 ### 17.2 Required scenarios
@@ -1584,82 +1441,88 @@ execution and tenant-scoped database queries.
 
 ------------------------------------------------------------------------
 
-## 18. Implementation roadmap
+## 18. Implemented Baseline & Future RBAC Exercises
 
-### Phase 0 --- Existing-codebase assessment & cleanup (Immediate Actions)
+Because the core RBAC foundation (`RbacSeeder`, `EnsureGlobalTeamContext`, `ResolveRestaurantContext`, `ScopedRestaurantContext`, 5 Policies, `AuditLogger`, `/api/v1/*` CRUD, and 11 Pest feature tests) is already complete, use the progressive exercises below to practice extending RBAC cleanly on this codebase without breaking tenant isolation or middleware guarantees.
 
--   Consolidate `routes/api.php`, `config/auth.php`, `User.php`, and `JwtAuthController.php` onto `laravel/sanctum` (`auth:sanctum`) and remove uninstalled `JWTSubject` / `jwt` references.
--   Remove `'role'` from `User` `#[Fillable(...)]`, remove `Laravel\Mcp\Enums\Role` + stale Gates from `AppServiceProvider.php`, and wrap unprotected `/api/v1/dishes` mutation routes behind `auth:sanctum`.
--   Merge the duplicate `->withExceptions(...)` blocks in `bootstrap/app.php` and map `401` and `403` cleanly before the `Throwable` `500` handler.
--   Add missing core schema links (`dishes.restaurant_id` FK, `restaurants` status/owner fields, `orders` / `order_items` models & migrations matching `App\Enum\OrderStatus` and `OrderFactory`).
+### Implemented Foundation (Completed)
 
-**Deliverable:** Clean Sanctum auth, fixed `401`/`403` `ApiResponse` handling, and complete core entity schema.
- 
-### Phase 1 --- Authorization foundation
+-   Sanctum API auth (`AuthController`) + team-`0` global roles + restaurant-scoped Spatie Teams (`restaurant_id`).
+-   Middleware stack in `bootstrap/app.php` (`EnsureGlobalTeamContext`, `ResolveRestaurantContext` [`restaurant`], `permission`, `role`, `role_or_permission`) + JSON error handlers (`401`, `403`, `404`, `409`, `422`, `429`).
+-   Full CRUD + Policies for `User`, `Restaurant`, `RestaurantMembership`, `Dish`, `Order` (+ `OrderStatus` state machine), and `AuditLog`.
+-   Verification commands: `php artisan test --compact` and `vendor/bin/pint --dirty`.
 
--   Install compatible Spatie package version.
--   Configure Teams for restaurant scope.
--   Configure guard consistently.
--   Add or normalize restaurant memberships.
--   Implement request-scoped restaurant context.
--   Add branch membership model and constraints.
+### Exercise 1 (Beginner) — Legacy Column Removal & Customer Profile Guard
 
-**Deliverable:** Reliable identity, membership, and context foundation.
+-   **Goal:** Remove the obsolete `users.role` string column safely and add dedicated profile/password-update endpoints.
+-   **Files to modify:** New migration dropping `users.role`, `app/Http/Controllers/Api/V1/AuthController.php`, `routes/api.php`, `tests/Feature/AuthAndUsersRbacTest.php`.
+-   **Requirements:**
+    1. Create a migration removing `users.role` (`Schema::table('users', fn (Blueprint $table) => $table->dropColumn('role'))`).
+    2. Add `PATCH /api/v1/me/password` (requires `current_password` validation rule, revokes other Sanctum tokens, logs `auth.password_changed` in `audit_logs`).
+    3. Verify `php artisan test --compact` passes with zero references to legacy `$user->role`.
 
-### Phase 2 --- Permission catalog and roles
+### Exercise 2 (Beginner) — Role-Aware Resource Fields & Permissions Matrix Check
 
--   Define permission catalog.
--   Define global platform roles.
--   Define restaurant role templates.
--   Define delivery roles.
--   Seed roles and permissions idempotently.
--   Protect system roles.
+-   **Goal:** Practice permission-gated JSON fields inside API Resources and add an endpoint returning all permissions grouped by module.
+-   **Files to modify:** `app/Http/Resources/DishResource.php`, `app/Http/Resources/OrderResource.php`, `app/Http/Controllers/Api/V1/PermissionCatalogController.php` (new).
+-   **Requirements:**
+    1. Change `DishResource` so `cost_price` is shown only when the user actually holds `'dishes.update'` or `'restaurants.update'` in that dish's restaurant context (using `ChecksScopedPermissions` / `can()`), not merely any active membership (e.g., hide `cost_price` from `kitchen_staff`).
+    2. Expose `GET /api/v1/platform/permissions` protected by `permission:access.roles.view` returning permissions from `RbacSeeder::PERMISSIONS`.
+    3. Write Pest tests proving `kitchen_staff` sees `null`/omitted `cost_price` while `menu_manager` sees it.
 
-**Deliverable:** Version-controlled authorization catalog.
+### Exercise 3 (Intermediate) — Delegable Custom Restaurant Roles (`RoleController`)
 
-### Phase 3 --- Enforcement
+-   **Goal:** Allow `restaurant_owner` and `platform_admin` to create/edit custom roles scoped to `{restaurant}` while mathematically blocking privilege escalation (Section 11.1).
+-   **Files to create/modify:** `app/Http/Controllers/Api/V1/RestaurantRoleController.php`, `app/Actions/Restaurants/ManageRestaurantRoleAction.php`, `app/Http/Requests/StoreRestaurantRoleRequest.php`, `routes/api.php`.
+-   **Requirements:**
+    1. Seed `access.roles.view`, `create`, `update`, `delete`, `assign_permissions` permissions into `restaurant_owner` and `platform_admin` in `RbacSeeder`.
+    2. Expose `/api/v1/restaurants/{restaurant}/roles` (`index`, `store`, `update`, `destroy`) behind `middleware(['auth:sanctum', 'restaurant'])`.
+    3. Enforce the delegation subset rule: the actor may only grant permissions they themselves hold in that restaurant (`array_diff($requestedPermissions, $actorPermissions)` must be empty -> else throw `DomainConflictException` `409`), and protect system role templates (`restaurant_id === null`) from modification or deletion (`409`).
+    4. Record every role create/update/delete in `audit_logs` and clear Spatie cache (`PermissionRegistrar::forgetCachedPermissions()`).
 
--   Implement middleware.
--   Implement policies.
--   Scope queries.
--   Protect all API routes.
--   Protect service-layer operations.
--   Implement role delegation rules.
+### Exercise 4 (Intermediate) — Restaurant Ownership Transfer Workflow
 
-**Deliverable:** Backend-enforced access control.
+-   **Goal:** Implement a secure two-step restaurant ownership transfer rather than using `PATCH /members/{membership}` to change ownership casually (Section 11.2).
+-   **Files to create:** `app/Actions/Restaurants/TransferRestaurantOwnershipAction.php`, `app/Http/Controllers/Api/V1/RestaurantOwnershipController.php`, `tests/Feature/RestaurantOwnershipTransferTest.php`.
+-   **Requirements:**
+    1. Add `POST /api/v1/restaurants/{restaurant}/ownership/transfer` requiring active `restaurant_owner` role (or `platform_admin`) plus password re-confirmation (`current_password`).
+    2. Verify target user already has an active `RestaurantMembership` in `{restaurant}`.
+    3. Inside `DB::transaction`, switch target user to `restaurant_owner`, downgrade prior owner to `restaurant_manager`, verify at least one `restaurant_owner` remains, and log `restaurants.ownership_transferred` in `audit_logs`.
 
-### Phase 4 --- Administration
+### Exercise 5 (Advanced) — Multi-Branch Scoping & `ResolveBranchContext` Middleware
 
--   Role management.
--   Permission matrix.
--   Membership management.
--   Branch assignment.
--   Effective permission inspection.
--   Controlled role assignment.
+-   **Goal:** Implement Section 7.3 & Section 9.2 cleanly on top of Spatie Teams (`restaurant_id`), proving that team-scoped roles and branch-level access compose without breaking each other.
+-   **Files to create/modify:** Migrations for `branches` and `branch_memberships` (with composite integrity check matching `restaurant_id`), `app/Models/Branch.php`, `app/Models/BranchMembership.php`, `app/Http/Middleware/ResolveBranchContext.php`, `app/Policies/BranchPolicy.php`.
+-   **Requirements:**
+    1. Add `branches` (`restaurant_id`, `name`, `area`, `is_active`) and `branch_memberships` (`branch_id`, `restaurant_membership_id`, `status`).
+    2. Add `ResolveBranchContext` (`branch`) verifying `{branch}` belongs to `{restaurant}` (`404` otherwise), and checking active `BranchMembership` unless user holds a restaurant-wide role (`restaurant_owner`, `restaurant_manager`).
+    3. Add nullable `branch_id` to `orders`, protect `/api/v1/restaurants/{restaurant}/branches/{branch}/orders`, and test that a `branch_manager` assigned to Bole Branch gets `403` on Piassa Branch orders.
 
-**Deliverable:** Administrative workflows.
+### Exercise 6 (Advanced) — Delivery Domain & Rider-Assigned Order Policy
 
-### Phase 5 --- Audit and operations
+-   **Goal:** Add `deliveries` and rider assignment RBAC (`delivery_manager`, `dispatcher`, `delivery_rider`) cleanly.
+-   **Files to create/modify:** `deliveries` migration & model (`order_id`, `restaurant_id`, `rider_id`, `status`), `app/Policies/DeliveryPolicy.php`, `app/Http/Controllers/Api/V1/DeliveryController.php`, `database/seeders/RbacSeeder.php`.
+-   **Requirements:**
+    1. Seed `delivery.*` permissions and `dispatcher` / `delivery_rider` roles in `RbacSeeder`.
+    2. Allow `dispatcher` to assign orders (`POST /api/v1/orders/{order}/assign-rider`), while `delivery_rider` can only view and update status on deliveries where `$delivery->rider_id === $user->id` (`GET /api/v1/rider/deliveries`).
+    3. Test that Rider A receives `403` (or `404` via scoped query) when requesting Rider B's active delivery, and customer phone/notes remain masked once `OrderStatus::Delivered` completes.
 
--   Add access audit events.
--   Add privileged-action audit events.
--   Add monitoring and alerts.
--   Add cache invalidation.
--   Test workers and concurrent request isolation.
+### Exercise 7 (Expert) — Payment Verification, Refunds & Idempotent Audit Trail
 
-**Deliverable:** Governable and observable authorization.
+-   **Goal:** Protect financial capabilities (`payments.view`, `payments.verify`, `payments.refund`) with separation of duties and idempotency (Section 16.2).
+-   **Files to create/modify:** `payments` migration (`order_id`, `reference` unique, `amount`, `status`, `refunded_by`), `app/Policies/PaymentPolicy.php`, `app/Actions/Payments/RefundPaymentAction.php`.
+-   **Requirements:**
+    1. Ensure `cashier` has `orders.view` & `orders.update_status` but **NOT** `payments.refund`. Only `restaurant_owner` or `platform_admin` (with `payments.refund`) may refund.
+    2. Require a `reason` string (`min:10`), `DB::transaction` with `lockForUpdate()`, prevent refunding twice (`409 Conflict`), and log both approved refunds (`outcome = success`) and denied refund attempts in `audit_logs`.
 
-### Phase 6 --- Security validation and release
+### Exercise 8 (Expert) — Architecture Tests, Query Budgets & Consecutive-Request Isolation Tests
 
--   Run full Pest suite.
--   Run tenant-isolation tests.
--   Run privilege-escalation tests.
--   Review every route and policy.
--   Test staging with realistic multi-restaurant data.
--   Review migrations and rollback strategy.
--   Deploy behind a controlled release plan.
-
-**Deliverable:** Production-ready RBAC release with evidence.
+-   **Goal:** Lock down RBAC invariants mechanically across the whole repository.
+-   **Files to create:** `tests/Architecture/RbacArchitectureTest.php`, `tests/Feature/RbacIsolationAndPerformanceTest.php`.
+-   **Requirements:**
+    1. Add a Pest `arch()` test verifying `App\Policies\*` use `ChecksScopedPermissions`, `App\Http\Controllers\Api\V1\*` never call `DB::` or `$user->hasRole(...)` directly (always using `Gate::authorize()`, policies, or `permission:` middleware), and `User` never adds `'role'` back into `$fillable`.
+    2. Write a multi-request isolation test running 3 consecutive HTTP requests in one test (`Restaurant A owner` -> `Restaurant B cashier` -> `Customer`) verifying `getPermissionsTeamId()` and `app(RestaurantContext::class)->id()` always reset cleanly between requests with zero permission leakage.
+    3. Assert `GET /api/v1/restaurants/{restaurant}/orders` stays within `<= 6` SQL queries using `DB::enableQueryLog()` and `Model::preventLazyLoading()`.
 
 ------------------------------------------------------------------------
 
