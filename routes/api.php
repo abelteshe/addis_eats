@@ -35,6 +35,9 @@ Route::prefix('v1')->name('v1.')->group(function (): void {
         ->whereNumber('dish')
         ->name('dishes.show');
 
+    Route::post('/dish-images', [DishController::class, 'image']);
+    Route::get('/dish-image-download', [DishController::class, 'check_image']);
+
     Route::middleware('auth:sanctum')->group(function (): void {
         // Session / token identity & effective RBAC inspection
         Route::post('/auth/logout', [AuthController::class, 'logout'])->name('auth.logout');
