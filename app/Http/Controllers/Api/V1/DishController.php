@@ -15,6 +15,7 @@ use App\Http\Resources\DishResource;
 use App\Http\Responses\ApiResponse;
 use App\Mail\OrderConfirmation;
 use App\Models\Dish;
+use App\Notifications\AddisEats;
 use App\Queries\ListDishesQuery;
 use Exception;
 use Illuminate\Http\JsonResponse;
@@ -23,6 +24,7 @@ use Illuminate\Http\Response;
 use Illuminate\Image\ImageManager;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 
 final class DishController extends Controller
@@ -115,5 +117,21 @@ final class DishController extends Controller
         } catch (Exception $e) {
             return $e->getMessage();
         }
+    }
+
+    public function sendNotification()
+    {
+        // In a real application, validate the request and save the student first.
+        $name = 'Abel Teshome';
+        $email = ['abelteshe@gmail.com', 'solomonabel369@gmail.com', 'leoulbirhanu46@gmail.com', 'tewodroswase2@gmail.com'];
+
+        Notification::route('mail', $email)
+            ->notify(new AddisEats($name));
+
+        // Notification::send($email, new AddisEats($name));
+
+        return response()->json([
+            'message' => 'email sent successfully.',
+        ]);
     }
 }

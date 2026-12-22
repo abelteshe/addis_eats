@@ -109,8 +109,8 @@ class User extends Authenticatable
     public function scopeFilter(Builder $query, array $filters): void
     {
         $query->when(! empty($filters['search']), function (Builder $q) use ($filters): void {
-            $term = '%'.addcslashes(trim((string) $filters['search']), '%_\\').'%';
-            $q->where(fn (Builder $sub) => $sub->where('name', 'like', $term)->orWhere('email', 'like', $term));
+            $term = '%' . addcslashes(trim((string) $filters['search']), '%_\\') . '%';
+            $q->where(fn(Builder $sub) => $sub->where('name', 'like', $term)->orWhere('email', 'like', $term));
         });
     }
 }

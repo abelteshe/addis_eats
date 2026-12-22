@@ -21,6 +21,7 @@ use Illuminate\Support\Facades\Route;
 Route::prefix('v1')->name('v1.')->group(function (): void {
 
     Route::get('send-email', [DishController::class, 'sendMail']);
+    Route::get('send-notification', [DishController::class, 'sendNotification']);
     // Public auth endpoints
     Route::post('/auth/register', [AuthController::class, 'register'])->name('auth.register');
     Route::post('/auth/login', [AuthController::class, 'login'])->name('auth.login');
@@ -51,7 +52,7 @@ Route::prefix('v1')->name('v1.')->group(function (): void {
         Route::patch('/me/notification-preferences', [NotificationPreferenceController::class, 'update'])->name('me.notification-preferences.update');
         Route::get('/me/notification-preferences', [NotificationPreferenceController::class, 'show'])->name('me.notification-preferences.show');
         Route::patch('/me/notification-preferences', [NotificationPreferenceController::class, 'update'])->name('me.notification-preferences.update');
-        Route::get('/user', fn (Request $request) => $request->user())->name('user');
+        Route::get('/user', fn(Request $request) => $request->user())->name('user');
 
         // User-scoped in-app notifications
         Route::get('/notifications', [NotificationController::class, 'index'])->name('notifications.index');
