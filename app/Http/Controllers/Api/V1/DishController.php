@@ -13,13 +13,16 @@ use App\Http\Requests\StoreDishRequest;
 use App\Http\Requests\UpdateDishRequest;
 use App\Http\Resources\DishResource;
 use App\Http\Responses\ApiResponse;
+use App\Mail\OrderConfirmation;
 use App\Models\Dish;
 use App\Queries\ListDishesQuery;
+use Exception;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Http\Response;
 use Illuminate\Image\ImageManager;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
 
 final class DishController extends Controller
@@ -91,13 +94,26 @@ final class DishController extends Controller
             ];
         }
     }
+
     public function check_image()
     {
-        return
-            Storage::url('dishes/ABxAnzZiTaJ0rn5ePJjTVs5bNUs3epTXB6HhAGll.png');
+        return Storage::url('dishes/ABxAnzZiTaJ0rn5ePJjTVs5bNUs3epTXB6HhAGll.png');
         // Storage::disk('local')->put(
         //     'dishes/ABxAnzZiTaJ0rn5ePJjTVs5bNUs3epTXB6HhAGll.png',
         //     "dish-1.png",
         // );
+    }
+
+    public function sendMail()
+    {
+        $to = ['abelteshe@gmail.com', 'tewodorswase2@gmail.com', 'solomonabel369@gmail.com'];
+        // dd($to);
+        try {
+            Mail::to($to)->send(new OrderConfirmation);
+
+            return response()->json(['message' => 'Email sent successfully']);
+        } catch (Exception $e) {
+            return $e->getMessage();
+        }
     }
 }

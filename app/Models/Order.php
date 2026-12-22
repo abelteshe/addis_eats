@@ -24,6 +24,7 @@ class Order extends Model
         'delivery_area',
         'total_amount',
         'notes',
+        'receipt_path',
     ];
 
     /**
@@ -35,6 +36,16 @@ class Order extends Model
             'status' => OrderStatus::class,
             'total_amount' => 'integer',
         ];
+    }
+
+    public function totalEtb(): string
+    {
+        return number_format($this->total_amount / 100, 2).' ETB';
+    }
+
+    public function trackingUrl(): string
+    {
+        return rtrim((string) config('app.url'), '/')."/orders/{$this->id}/track";
     }
 
     public function user(): BelongsTo

@@ -38,4 +38,9 @@ class OrderItem extends Model
     {
         return $this->belongsTo(Dish::class);
     }
+
+    public function lineTotalEtb(): string
+    {
+        return number_format($this->line_total / 100, 2).' ETB';
+    }
 }

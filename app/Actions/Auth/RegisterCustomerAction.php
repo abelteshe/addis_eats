@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace App\Actions\Auth;
 
+use App\Mail\WelcomeCustomer;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Mail;
 
 final class RegisterCustomerAction
 {
@@ -15,7 +17,7 @@ final class RegisterCustomerAction
      */
     public function execute(array $data): array
     {
-        return DB::transaction(function () use ($data): array {
+        $result = DB::transaction(function () use ($data): array {
             $user = User::create([
                 'name' => $data['name'],
                 'email' => $data['email'],
@@ -34,16 +36,24 @@ final class RegisterCustomerAction
             $token = $user->createToken('api-client', ['*'], now()->addDays(7));
 
             return [
-                'token_type' => 'Bearer',
-                'token' => $token->plainTextToken,
-                'expires_at' => $token->accessToken->expires_at?->toIso8601String(),
-                'user' => [
-                    'id' => $user->id,
-                    'name' => $user->name,
-                    'email' => $user->email,
-                    'roles' => ['customer'],
+                'user_model' => $user,
+                'payload' => [
+                    'token_type' => 'Bearer',
+                    'token' => $token->plainTextToken,
+                    'expires_at' => $token->accessToken->expires_at?->toIso8601String(),
+                    'user' => [
+                        'id' => $user->id,
+                        'name' => $user->name,
+                        'email' => $user->email,
+                        'roles' => ['customer'],
+                    ],
                 ],
             ];
         });
+
+        Mail::to($result['user_model']->email)
+            ->queue((new WelcomeCustomer($result['user_model']))->afterCommit());
+
+        return $result['payload'];
     }
 }

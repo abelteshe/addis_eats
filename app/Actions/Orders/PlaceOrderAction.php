@@ -10,6 +10,7 @@ use App\Models\Dish;
 use App\Models\Order;
 use App\Models\Restaurant;
 use App\Models\User;
+use App\Notifications\OrderPlacedNotification;
 use App\Support\AuditLogger;
 use Illuminate\Support\Facades\DB;
 
@@ -20,7 +21,7 @@ final class PlaceOrderAction
      */
     public function execute(User $customer, array $data): Order
     {
-        return DB::transaction(function () use ($customer, $data): Order {
+        $order = DB::transaction(function () use ($customer, $data): Order {
             $restaurant = Restaurant::query()
                 ->whereKey($data['restaurant_id'])
                 ->lockForUpdate()
@@ -81,5 +82,9 @@ final class PlaceOrderAction
 
             return $order->load(['restaurant:id,name,phone', 'user:id,name,email', 'items.dish:id,name,price']);
         }, attempts: 3);
+
+        $customer->notify((new OrderPlacedNotification($order))->afterCommit());
+
+        return $order;
     }
 }

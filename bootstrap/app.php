@@ -29,16 +29,16 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
-        web: __DIR__ . '/../routes/web.php',
-        api: __DIR__ . '/../routes/api.php',
-        commands: __DIR__ . '/../routes/console.php',
+        web: __DIR__.'/../routes/web.php',
+        api: __DIR__.'/../routes/api.php',
+        commands: __DIR__.'/../routes/console.php',
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->alias([
-            // 'addis' => AddisMiddleware::class,
-            // 'global.team' => EnsureGlobalTeamContext::class,
-            // 'restaurant' => ResolveRestaurantContext::class,
+            'addis' => AddisMiddleware::class,
+            'global.team' => EnsureGlobalTeamContext::class,
+            'restaurant' => ResolveRestaurantContext::class,
             'role' => RoleMiddleware::class,
             'permission' => PermissionMiddleware::class,
             'role_or_permission' => RoleOrPermissionMiddleware::class,
@@ -67,29 +67,10 @@ return Application::configure(basePath: dirname(__DIR__))
             ResolveRestaurantContext::class,
             RoleOrPermissionMiddleware::class,
         );
-
-        // ResolveRestaurantContext must run after SubstituteBindings (so {restaurant} is a Model)
-        // and before Authorize or Spatie permission/role middleware.
-        $middleware->prependToPriorityList(
-            \Illuminate\Auth\Middleware\Authorize::class,
-            ResolveRestaurantContext::class,
-        );
-        $middleware->appendToPriorityList(
-            ResolveRestaurantContext::class,
-            PermissionMiddleware::class,
-        );
-        $middleware->appendToPriorityList(
-            ResolveRestaurantContext::class,
-            RoleMiddleware::class,
-        );
-        $middleware->appendToPriorityList(
-            ResolveRestaurantContext::class,
-            RoleOrPermissionMiddleware::class,
-        );
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(
-            fn(Request $request): bool => $request->is('api/*') || $request->expectsJson(),
+            fn (Request $request): bool => $request->is('api/*') || $request->expectsJson(),
         );
 
         $exceptions->render(function (ValidationException $e, Request $request) {

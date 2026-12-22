@@ -32,14 +32,27 @@ class User extends Authenticatable
         return [
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
+            'notification_preferences' => 'array',
         ];
+    }
+
+    public function wants(string $event, string $channel): bool
+    {
+        $preferences = $this->notification_preferences ?? [];
+        $default = $channel === 'mail';
+
+        return (bool) ($preferences[$event][$channel] ?? $default);
+    }
+
+    public function routeNotificationForMail(): string
+    {
+        return $this->email;
     }
 
     public function restaurantMemberships(): HasMany
     {
         return $this->hasMany(RestaurantMembership::class);
     }
-
 
     public function orders(): HasMany
     {
@@ -96,8 +109,8 @@ class User extends Authenticatable
     public function scopeFilter(Builder $query, array $filters): void
     {
         $query->when(! empty($filters['search']), function (Builder $q) use ($filters): void {
-            $term = '%' . addcslashes(trim((string) $filters['search']), '%_\\') . '%';
-            $q->where(fn(Builder $sub) => $sub->where('name', 'like', $term)->orWhere('email', 'like', $term));
+            $term = '%'.addcslashes(trim((string) $filters['search']), '%_\\').'%';
+            $q->where(fn (Builder $sub) => $sub->where('name', 'like', $term)->orWhere('email', 'like', $term));
         });
     }
 }
